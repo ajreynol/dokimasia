@@ -72,6 +72,24 @@ def test_fires():
     check("branching on isSafeBuild breaks it", r.holds(), False)
     check("...and the branch is named", len(r.behavioural_readers), 1)
 
+    report = ("std::string Configuration::getBuildType()\n{\n"
+              "  stringstream ss;\n"
+              "  if (Configuration::isStableBuild())\n    ss << \"stable\";\n"
+              "  else if (Configuration::isSafeBuild())\n    ss << \"safe\";\n"
+              "  else\n    ss << \"unrestricted\";\n"
+              "  if (Configuration::isDebugBuild()) ss << \" debug\";\n"
+              "  return ss.str();\n}\n")
+    r = B.scan(_tree({"base/configuration.cpp": report}))
+    check("a reviewed reporting function may branch on isSafeBuild",
+          r.behavioural_readers, [])
+    edited = report.replace('ss << "safe";', 'ss << "safe"; enableX();')
+    r = B.scan(_tree({"base/configuration.cpp": edited}))
+    check("...and editing it makes the branch a reader again",
+          len(r.behavioural_readers), 1)
+    r = B.scan(_tree({"theory/y.cpp": report}))
+    check("...and the same function elsewhere is not exempt",
+          len(r.behavioural_readers), 1)
+
     d = _tree({"theory/z.cpp":
                'void h() {\n#ifdef CVC5_SAFE_MODE\n  ss << " Try --ff.";\n#endif\n}\n'})
     check("a message-only conditional does not break it", B.scan(d).holds(), True)
@@ -90,6 +108,8 @@ def test_cvc5(root):
     # The reviewed allowlist is a debt; keep it visibly small.
     check("at most one block rests on human review",
           len(B.REVIEWED_BLOCKS) <= 1, True)
+    check("at most one reporting function rests on human review",
+          len(B.REPORTING_FUNCTIONS) <= 1, True)
     print(f"       {len(r.conditionals)} conditionals: {kinds}")
 
 

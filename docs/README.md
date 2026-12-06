@@ -1031,7 +1031,7 @@ do rather than things that might stop working:
 
 ## Parser bugs found while building these tools
 
-Recorded because they are the argument for R1, and because two of them produced
+Recorded because they are the argument for R1, and because several of them produced
 wrong output that a cross-check caught rather than a test.
 
 | bug | effect | caught by |
@@ -1041,5 +1041,8 @@ wrong output that a cross-check caught rather than a test.
 | anchoring on `bool EoPrinter::isHandled` | matched the call site, then `isHandledTheoryRewrite` is a prefix-match hazard for the other tool | zero results where 53 were expected |
 | fixed-size window past a class declaration | `BaseTester` inherited `UnsatCoreTester`'s flags; the last tester swallowed the module's argparse | reading the output against the source |
 | `exec`-mode include closure | saturated at cvc5's whole link unit, giving 74% for any seed | seeding from an unrelated file |
+| safe and stable mode read from the substrings `safe-mode` and `stable-mode` in a job's config | after cvc5 renamed the build types to `unrestricted`, `safe` and `stable`, no job was in safe mode and the completeness chain read as broken on `main` | running `check` against cvc5 `main` on 2026-12-06 |
+| a folded `config: >-` kept as the literal `>-` | that job's build type was never read | the same run |
+| any `if` on `isSafeBuild()` counted as behaviour | `Configuration::getBuildType()`, which only picks the word to print, broke the build-mode invariant on `main`; it is now a hash-pinned entry in `REPORTING_FUNCTIONS` | the same run |
 
 </details>

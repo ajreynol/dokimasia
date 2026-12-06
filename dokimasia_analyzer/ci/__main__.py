@@ -145,6 +145,12 @@ def cmd_baseline(args) -> int:
     for j in sorted(lost):
         print(f"  - {j} no longer runs a proof tester")
         rc = 1
+    gained = set(snap["jobs_with_proof_testers"]) - set(old.get("jobs_with_proof_testers", []))
+    if lost and gained:
+        # A renamed job reads as one lost and one gained; say so, and leave the
+        # judgement (and the baseline update) to a person.
+        print(f"    new jobs that run a proof tester, possibly renames: "
+              f"{', '.join(sorted(gained))}")
     if old.get("proof_tester_flags") != snap["proof_tester_flags"]:
         print(f"  ! the proof tester's flags changed:")
         print(f"      was {' '.join(old.get('proof_tester_flags', []))}")

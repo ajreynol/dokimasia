@@ -3,8 +3,7 @@
     true,
     true,
     true,
-    true,
-    false
+    true
   ],
   "jobs_with_proof_testers": [
     "ubuntu:production-dbg",

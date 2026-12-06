@@ -46,6 +46,15 @@ def test_synthetic():
           - name: linux:plain
             config: production --auto-download
             run_regression_args: --tester base --tester model
+          - name: linux:stable
+            config: stable --auto-download
+          - name: linux:folded
+            os: ubuntu-24.04
+            config: >-
+              safe --auto-download --assertions
+              --docs -DBUILD_GMP=1
+            cache-key: dbg
+            run_regression_args: --tester base
     steps:
       - name: Checkout code
 """)
@@ -68,9 +77,20 @@ PARSER.add_argument("--not-a-tester-flag")
         m = scan(tmp)
 
     check("matrix entries are found, workflow steps are not",
-          sorted(j.name for j in m.jobs), ["linux:plain", "linux:safe-mode"])
+          sorted(j.name for j in m.jobs),
+          ["linux:folded", "linux:plain", "linux:safe-mode", "linux:stable"])
     check("a safe-mode config is recognised",
           [j.mode for j in m.jobs if j.name == "linux:safe-mode"], ["safe"])
+    # cvc5 renamed the build types production/safe-mode/stable-mode to
+    # unrestricted/safe/stable; both spellings name the same modes
+    check("the renamed build types are recognised",
+          [j.mode for j in m.jobs if j.name in ("linux:stable", "linux:folded")],
+          ["stable", "safe"])
+    check("a folded config is read whole, not as '>-'",
+          [j.config for j in m.jobs if j.name == "linux:folded"],
+          ["safe --auto-download --assertions --docs -DBUILD_GMP=1"])
+    check("...and the keys after it are still read",
+          [j.testers for j in m.jobs if j.name == "linux:folded"], [["base"]])
     check("testers are parsed from run_regression_args",
           [j.testers for j in m.jobs if j.name == "linux:safe-mode"],
           [["base", "proof", "cpc"]])

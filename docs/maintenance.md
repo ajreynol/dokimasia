@@ -617,6 +617,10 @@ unrestricted build with one option default flipped? That invariant is what keeps
 cvc5's deliberate refusal to combine safe mode with debug symbols nearly
 costless; the check examines the restriction discussed in cvc5
 [#12899](https://github.com/cvc5/cvc5/pull/12899).
+A branch on `isSafeBuild()` is a behavioural reader unless it sits in a function
+listed in `REPORTING_FUNCTIONS`, each pinned by a hash of its definition. The one
+entry is `Configuration::getBuildType()`, which cvc5 `main` gained after the pin
+and which only chooses the build-type word to print.
 
 ```bash
 python3 -m dokimasia_analyzer.buildmode check <cvc5>       # 8 conditionals, all benign

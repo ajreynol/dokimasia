@@ -27,6 +27,12 @@ PROOF_TESTERS = frozenset({"proof", "cpc", "lfsc", "alethe", "unsat-core"})
 #: The tester that makes cvc5 check its own proofs, as opposed to printing them.
 CHECKING_TESTER = "proof"
 
+#: `configure.sh` build-type words that select each restricted mode, old and new.
+BUILD_TYPES = {
+    "safe": frozenset({"safe-mode", "safe"}),
+    "stable": frozenset({"stable-mode", "stable"}),
+}
+
 
 @dataclass
 class Job:
@@ -42,10 +48,17 @@ class Job:
 
     @property
     def mode(self) -> str:
-        """safe | stable | unrestricted, from the build config."""
-        if "safe-mode" in self.config:
+        """safe | stable | unrestricted, from the build type in the config.
+
+        `configure.sh` spelled the build types `production`, `safe-mode` and
+        `stable-mode` until cvc5 renamed them `unrestricted`, `safe` and
+        `stable` (after #12899) and made the old two an error. Both spellings
+        are read, so the pinned commit and current main are classified alike.
+        """
+        words = self.config.split()
+        if any(w in BUILD_TYPES["safe"] for w in words):
             return "safe"
-        if "stable-mode" in self.config:
+        if any(w in BUILD_TYPES["stable"] for w in words):
             return "stable"
         return "unrestricted"
 
@@ -125,7 +138,16 @@ def _parse_workflow(path: str, name: str) -> list[Job]:
     jobs: list[Job] = []
     cur: Job | None = None
     indent = 0
+    # a block scalar (`config: >-` and its continuation lines) being collected:
+    # [key, indent of the key, the lines so far]
+    block: list | None = None
     for ln in lines:
+        if block is not None:
+            if not ln.strip() or len(ln) - len(ln.lstrip(" ")) > block[1]:
+                block[2].append(ln.strip())
+                continue
+            _set(cur, block[0], " ".join(w for w in block[2] if w))
+            block = None
         m = _ENTRY.match(ln)
         if m:
             # only matrix entries carry a config or a tester list; steps do not
@@ -141,14 +163,26 @@ def _parse_workflow(path: str, name: str) -> list[Job]:
                 cur = None
             continue
         key, val = kv.group(2), kv.group(3)
-        if key == "config":
-            cur.config = val
-        elif key == "run_regression_args":
-            cur.testers = re.findall(r"--tester\s+([a-z-]+)", val)
-        elif key == "exclude_regress":
-            cur.exclude_regress = val
+        if _BLOCK_SCALAR.match(val):
+            block = [key, len(kv.group(1)), []]
+            continue
+        _set(cur, key, val)
+    if block is not None and cur is not None:
+        _set(cur, block[0], " ".join(w for w in block[2] if w))
     # matrix entries are the ones that named a config; the rest are steps
     return [j for j in jobs if j.config or j.testers]
+
+
+_BLOCK_SCALAR = re.compile(r"^[>|][+-]?$")
+
+
+def _set(cur: Job, key: str, val: str) -> None:
+    if key == "config":
+        cur.config = val
+    elif key == "run_regression_args":
+        cur.testers = re.findall(r"--tester\s+([a-z-]+)", val)
+    elif key == "exclude_regress":
+        cur.exclude_regress = val
 
 
 def _parse_testers(path: str) -> tuple[dict[str, Tester], list[str]]:

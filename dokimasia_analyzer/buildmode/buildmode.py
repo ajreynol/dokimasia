@@ -54,6 +54,20 @@ REVIEWED_BLOCKS = {
     ),
 }
 
+#: Functions a person has read and judged to compute only what the build reports
+#: about itself, so a branch on isSafeBuild() inside one is a report rather than
+#: behaviour. Keyed by (site, function name), valued by (sha1 of the function
+#: definition, why). As with REVIEWED_BLOCKS, the hash is the point: edit the
+#: function and it needs reading again.
+REPORTING_FUNCTIONS = {
+    ("base/configuration.cpp", "getBuildType"): (
+        "40e030051756e4ee",
+        "composes the 'stable' / 'safe' / 'unrestricted' build-type string for "
+        "--show-config and --version; the branches select which word to stream "
+        "and nothing else (cvc5 bcfc8c2deb, #12899)",
+    ),
+}
+
 
 def _hash(body: str) -> str:
     """A short, whitespace-insensitive digest of a guarded block."""
@@ -193,9 +207,42 @@ def scan(root: str) -> Report:
         if "isSafeBuild" not in text:
             continue
         rel = os.path.relpath(path, src)
-        for ln, line in enumerate(text.splitlines(), 1):
+        lines = text.splitlines()
+        for ln, line in enumerate(lines, 1):
             if "isSafeBuild" not in line:
                 continue
-            if re.search(r"\b(if|while|\?|&&|\|\|)\b.*isSafeBuild", line):
-                rep.behavioural_readers.append(f"{rel}:{ln}: {line.strip()}")
+            if not re.search(r"\b(if|while|\?|&&|\|\|)\b.*isSafeBuild", line):
+                continue
+            if _in_reporting_function(rel, lines, ln - 1):
+                continue
+            rep.behavioural_readers.append(f"{rel}:{ln}: {line.strip()}")
     return rep
+
+
+_FUNC_HEAD = re.compile(r"^[A-Za-z_][\w:<>,\s\*&]*?\b(\w+)\s*\(")
+
+
+def _enclosing_function(lines: list[str], idx: int) -> tuple[str, str] | None:
+    """The name and full text of the column-0 function definition around line
+    `idx`, or None. cvc5 starts every definition at column 0 and closes it with
+    a `}` at column 0, which is all this relies on."""
+    for start in range(idx, -1, -1):
+        s = lines[start]
+        if s.startswith("}"):
+            return None
+        m = _FUNC_HEAD.match(s)
+        if m and not s.startswith("#"):
+            for end in range(idx, len(lines)):
+                if lines[end].startswith("}"):
+                    return m.group(1), "\n".join(lines[start:end + 1])
+            return None
+    return None
+
+
+def _in_reporting_function(rel: str, lines: list[str], idx: int) -> bool:
+    found = _enclosing_function(lines, idx)
+    if not found:
+        return False
+    name, body = found
+    want = REPORTING_FUNCTIONS.get((rel, name))
+    return bool(want) and _hash(body) == want[0]
