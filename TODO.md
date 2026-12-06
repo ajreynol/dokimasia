@@ -168,8 +168,17 @@ nothing short of a termination argument settles it.
 
 Everything above that is not on this list is context, not a queue.
 
+**Reordered 2026-12-06.** A certifying port of cvc5 ([telos](https://github.com/ajreynol/telos))
+finds proof holes faster than reading the source does. `docs/README.md`, *Beside a
+certifying port*, argues what that leaves to us. `t-8` to `t-10` come first. `t-1`
+and `t-3` hunt holes by reading, and in a theory the port covers they wait for a
+runtime result.
+
 | | | why |
 | --- | --- | --- |
+| **t-8** | **Carry the 40 trusted probes.** | `rewriter_report/runs/a3f47bdffd.json` has 40 probes whose proofs contain trust steps: inputs we already hold that reach holes, which the report turned into grades. Re-run each on current cvc5 with `--safe-mode=safe --check-proofs-complete`. Record each one that still fails as a kind A finding in `bug_db/`, after checking telos's `test/rewriter/cvc5-holes/` and `cvc5-trust/` so that nothing goes to cvc5 twice. Then give the other `low`, `suspect` and `none` rows reproducers in the same form |
+| **t-9** | **Settle `IDOF_LEN` and `CTN_STRIP_ENDPT`.** | Our report graded both `medium` (covered, ethos-checked) at the pin; telos records both as rewrites cvc5 has no proof of at `bab27e4f17`. One account is wrong, or the revisions differ. Either outcome corrects a grade, and a wrong `medium` says how far the other grades can be trusted |
+| **t-10** | **Offer telos a worklist, and ask first.** | Per cvc5 commit: every rewrite, `TrustId`, `InferenceId` and `ProofRule`, with our grade and what changed since telos's reference commit. The ratchets compute most of it already. Build it only if telos says it would use it; telos keeps no discussion file, so a person carries the question |
 | **t-1** | **Get an input for `i-1` (`LAMBDA_ELIM`).** | The only candidate that could become a rank-1 finding, and static work cannot settle it. **One attempt has failed** — a plain `define-fun` runs clean in safe mode; the macro is expanded before the rewriter. Needs a benchmark that keeps a lambda alive. Treat `s-6` (`docs/README.md`) as the cautionary case |
 | **t-2** | **Re-run the corpus census on a clean upstream build.** | The census (`docs/maintenance.md`) was produced by a binary built from `ajreynol/CVC4` with local modifications, so it is the one set of numbers a reader cannot re-check by fetching the pin. Listed as a debt in `scripts/cvc5.lock`, and it needs a build we do not have |
 | **t-3** | **Work the latent set down.** | `dokimasia_analyzer.latent` now names **182 holes no input has reached**. Each needs an input (it becomes a finding) or an unreachability argument (it leaves the inventory). Start with the 5 latent seam rules — `SAT_REFUTATION` is the one that is not arith |

@@ -14,6 +14,7 @@ For a first run, start with the repository's `README.md`. On this page:
 
 | Section | What it covers |
 | --- | --- |
+| Beside a certifying port | what this repository is for, given that a port of cvc5 finds proof holes faster |
 | The contract | the safe-mode guarantee and the stages where proof support can be missing |
 | The checks and Structured observations | implemented analyses, check codes and their limitations |
 | The register | open candidates, requests, settled claims and filed findings |
@@ -53,6 +54,86 @@ General cvc5 development belongs to
 [Paideia](https://github.com/ajreynol/paideia). Performance, including proof
 production overhead, belongs to
 [Tachyon's Elaphros](https://github.com/ajreynol/tachyon/tree/main/tools/elaphros).
+
+## Beside a certifying port
+
+**A reimplementation of cvc5 that must certify every step finds proof bugs
+faster than reading cvc5 does, and this repository's role follows from that.**
+[telos](https://github.com/ajreynol/telos) ports cvc5's rewriter, preprocessing
+and theory engine to Lean, and an answer stands only if its CPC certificate
+checks. *(telos read 2026-12-06, at `e7c64b7`.)* In its first month it
+committed eighteen reproducers of rewrites cvc5 makes without a proof, in its
+`test/rewriter/cvc5-holes/` and `cvc5-trust/`. Its pages name three cvc5 pull
+requests that address what it found (#13167, which fills the string holes;
+#13176; #13182). It also wrote up two cvc5 bugs that are not proof holes:
+`NegMult` never applies, and a `let` is printed before it is bound under
+`--print-skolem-definitions`. Over a longer period, this repository has
+produced **no** incomplete proof pinned to an input (*What we have not
+delivered*, below).
+
+**Why the port does better.** A port cannot skip a step it cannot prove, so
+every rewrite it reaches becomes an obligation. Its result is an input plus the
+missing rule, which is the kind A finding this repository exists to produce.
+Its fuzzers also compare cvc5's behaviour, not only its proofs. Reading the
+source does none of this: it says where a hole may be and cannot say whether
+an input reaches it.
+
+**The overlap is the calibration.** `rewriter_report/` graded cvc5's
+hand-written string rewrites on 2026-10-06, at the pin. telos lists nine string
+rewrites with no CPC rule (at cvc5 `bab27e4f17`). Our report had already graded
+seven of them `low`. The other two, `IDOF_LEN` and `CTN_STRIP_ENDPT`, it graded
+`medium`, wrongly. It graded `RE_INTER_CONST_CONST_CONFLICT` `high`, because a
+matching rule exists, but cvc5's reconstruction of it fails. **A grade predicts
+where holes are, and a matching rule does not show that reconstruction
+succeeds.** Only running the rewrite does.
+
+**And we had run some of them.** The report's probe sweep on cvc5 `a3f47bdffd`
+(`rewriter_report/runs/`) has 40 of its 909 probes producing proofs that
+contain trust steps, across about fifteen rewrite families, `IDOF_*` and
+`CTN_*` among them. Each is an input and a command, which is most of a kind A
+finding. The report turned them into grades and filed none of them. **For this
+corpus, what we lacked was not finding the holes but carrying them.**
+
+**What remains ours.** The port covers what it has ported, one theory at a
+time, so these jobs stay here:
+
+- **The denominator.** Every `ProofRule`, `TrustId`, `InferenceId` and
+  rewrite in cvc5, read at any commit in under a second without a build. That
+  covers the theories telos does not port (floating point, bags, separation
+  logic, finite fields), where telos answers `not-ported`.
+- **Properties that are not a single proof.** Safe-mode configuration (`i-2`,
+  `i-3`, `modes`), cvc5's proof-testing CI (`ci`), the safe-build invariant
+  (`buildmode`), skolems the printer refuses (`signature`), inference-id hygiene
+  (`inferid`) and the checker's TCB (`tcb`). A port inherits these from cvc5's
+  code and has no reason to question them.
+- **The change feed.** cvc5 moves under the port. The ratchets report, per
+  commit, each new trust step, each inference that lost its reconstruction and
+  each new rewrite. Against cvc5 `main` on 2026-12-06 they reported
+  `ALETHE_RULE` and `QUANTIFIERS_SKOLEMIZE_INDUCTION` as new trust ids, and two
+  relations inferences now falling through to trust steps.
+- **An independent account.** Where our reading and the port disagree about a
+  cvc5 rewrite, that disagreement is a finding for one of us. `IDOF_LEN` is
+  the current example (`t-9`).
+
+**How to do better** (`t-8` to `t-10` in `TODO.md`):
+
+1. **Carry the inputs we hold, then make more.** Re-run the 40 trusted probes
+   on current cvc5 with `--safe-mode=safe --check-proofs-complete`. Each that
+   still fails is a kind A finding, to be recorded and carried. It is checked
+   first against telos's reproducers, so that nothing goes to cvc5 twice. Then
+   give every other `low`, `suspect` and `none` row a reproducer in telos's
+   form: assert the negation of the rewrite and look for a trust step at
+   `--proof-granularity=dsl-rewrite`. A clean run settles the row.
+2. **Publish a worklist for the port.** Emit, per cvc5 commit, the inventory
+   and our grades in a machine-readable form, with what changed since telos's
+   reference commit. Ask telos whether it would use that before building it.
+   telos keeps no discussion file, so a person carries the question.
+3. **Use the port as an oracle.** In a theory telos ports, an `i-*` candidate
+   can be tested by running telos on the candidate's input:
+   `cert-unsat/missing-proof` means a lemma has no certificate.
+4. **Stop hunting holes by reading where the port already runs.** Static
+   candidates in ported theories wait for a runtime result. Reading still leads
+   where nothing runs.
 
 ## The contract
 
@@ -214,15 +295,18 @@ distinction has killed several of our own rows — `s-1` through `s-7` below.
 ### What we have not delivered
 
 **Kind A — an incomplete proof named down to the input that produces it — is
-what this repository is for, and we have produced none.** One finding is filed — `f-1` / `tcb-001`
+what this work is for, and we have produced none.** One finding is filed — `f-1` / `tcb-001`
 below, a kind C refactoring ask. The accurate summary is **instrumentation that works,
 a small number of live hypotheses, and no confirmed hole.** A cvc5 maintainer is
 entitled to weigh it on that basis.
 
-**What would show we are wrong:** the corpus difference comes back small, so the
-runtime oracle is sufficient and this is a ratchet repository rather than a
-hole-finding one; or our parsing turns out load-bearing and brittle, which is
-the whole argument for `R1`.
+**What would show we are wrong** was that a runtime oracle proves sufficient,
+making this a ratchet repository rather than a hole-finding one. A certifying
+port is such an oracle for the theories it covers, and it has produced kind A
+findings where we produced grades (*Beside a certifying port*, above). Where
+it runs, our part is to aim it and to watch cvc5 change. Brittle parsing
+remains the other way we could be wrong, and it is the whole argument for
+`R1`.
 
 </details>
 

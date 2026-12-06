@@ -30,6 +30,15 @@ The probe needs `cvc5` and `z3` on PATH, or `$CVC5_BIN` and `$Z3_BIN`.
 `--ethos` also needs `ethos`, and uses `$CPC_SIG`, which defaults to
 `deps/cvc5/proofs/eo/cpc`.
 
+**Checked against a certifying port (2026-12-06).** telos records nine string
+rewrites that cvc5 makes without a proof, at cvc5 `bab27e4f17`. This report
+had graded seven of them `low`. It graded `IDOF_LEN` and `CTN_STRIP_ENDPT`
+`medium`, which telos contradicts, and graded `RE_INTER_CONST_CONST_CONFLICT`
+`high` although cvc5's reconstruction of it fails. 40 probes in
+`runs/a3f47bdffd.json` produce proofs with trust steps; they are inputs for
+holes and were never filed. See *Beside a certifying port* in
+`docs/README.md`, and `t-8` and `t-9` in `TODO.md`.
+
 ## Results at 40a4bb7e43
 
 447 rules: 2 suspect, 38 low, 66 medium, 268 high, 73 n/a.

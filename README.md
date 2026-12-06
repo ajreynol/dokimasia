@@ -9,6 +9,15 @@ A clean run means the selected checks found nothing. A reported gap is a
 candidate for investigation: static analysis alone does not establish that an
 input can reach it or that cvc5 produces an incomplete proof.
 
+A port of cvc5 that must certify every step,
+[telos](https://github.com/ajreynol/telos), finds proof holes faster than
+reading the source does. It runs only where it has been ported, though. In
+that view, Dokimasia supplies the whole-solver inventory, the properties no
+single proof shows (safe-mode configuration, proof-testing CI, the safe-build
+invariant), and a per-commit account of what changed in cvc5. **Beside a
+certifying port** in `docs/README.md` makes the argument and says what we
+should do differently.
+
 ## Quick start
 
 You need Python 3.10 or later and a cvc5 source checkout. There are no Python
