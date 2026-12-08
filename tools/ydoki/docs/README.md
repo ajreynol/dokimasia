@@ -7,6 +7,7 @@ The files here hold the supporting measurements and open questions.
 | --- | --- |
 | `theories.md` | four theory candidates and the proof components each is missing |
 | `options.md` | disabled solving techniques, candidate tiers and limitations |
+| `upstream.md` | upstream changes and open pull requests since the pin, per candidate |
 | `ledger.md` | feedback and requests for measurements, awaiting human review |
 
 Read the theory and option pages together: they address different restrictions

@@ -31,11 +31,11 @@ fourteen theories. The remaining 45 are spread across arith (19), sets (15),
 arrays (2), datatypes (3) and sep (6), none of which is a whole theory except
 sep.
 
-| candidate | proof rules | produced | checker registered | in the signature | skolems the seam refuses |
+| candidate | proof rules | produced | checker registered | rules in the signature | skolems the seam refuses |
 | --- | --- | --- | --- | --- | --- |
-| floating point | 0 | — | — | no file | 1 — `FP_TO_REAL` |
-| bags | 0 | — | — | no file | 8 — `BAGS_*` |
-| finite fields | 11 | **0 of 11** | **none of 11** | no file | 0 |
+| floating point | 0 | — | — | none (terms in `expert/theories/FloatingPoints.eo`) | 1 — `FP_TO_REAL` |
+| bags | 0 | — | — | none (terms in `expert/theories/Bags.eo`) | 8 — `BAGS_*` |
+| finite fields | 11 | **0 of 11** | **none of 11** | none (terms in `expert/theories/FiniteFields.eo`) | 0 |
 | higher-order | 2 | 2 of 2 | 2 of 2 | `Uf.eo` | 1 — `HO_DEQ_DIFF` |
 
 > `python3 -m dokimasia_analyzer.ledger table <cvc5>` · `python3 -m dokimasia_analyzer.signature skolems <cvc5>` · the signature files are `proofs/eo/cpc/rules/` and `proofs/eo/cpc/expert/rules/`
@@ -43,7 +43,9 @@ sep.
 ## What each row says, and what it does not
 
 **Floating point and bags have no proof vocabulary.** No `ProofRule` names
-either theory among the 170 declared, and neither has a signature file. The
+either theory among the 170 declared, and neither has a rules file. Both
+theories declare their terms in the expert signature, so ethos can read a
+proof that mentions them, but no file declares a rule about them. The
 blocked-kind counts are the whole of what safe mode is refusing, and they are
 the two extremes of that count: 48 and 25.
 
@@ -72,6 +74,15 @@ strongest single piece of evidence in this file for where the cheapest candidate
 is. It is also somebody's comment rather than a measurement, and it is quoted
 here as the former.
 
+## Since the pin
+
+These figures are read at the pin. On cvc5 `main`, bags has nine rules that
+are produced and checked but sit in the expert signature. Finite fields has
+added kinds for proof production but still produces none of its eleven rules.
+`ufHoExp` now also blocks five set operators. `upstream.md` gives the details,
+including why a rule in the expert signature does not open a theory to safe
+mode.
+
 ## What none of this establishes
 
 - **Not reachability.** Every figure above is static. A refused skolem is a
@@ -83,5 +94,5 @@ here as the former.
 - **Not demand.** Nothing here says anybody wants any of these four in safe
   mode. The starting set was given rather than derived, and a candidate nobody
   needs ranks last whatever its cost shape.
-- **Not the signature's position.** That a theory has no `.eo` file is a fact
-  about `proofs/eo/`, not an argument that it should have one.
+- **Not the signature's position.** That a theory has no rules file is a
+  fact about `proofs/eo/`, not an argument that it should have one.

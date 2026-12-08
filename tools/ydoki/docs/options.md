@@ -107,6 +107,15 @@ Two options declare `no_support = ["proofs"]` and safe mode leaves them **on**:
 parent's `i-2` and its settled `s-4`. **Out of scope here**, named so nobody
 re-derives it as a finding of this project.
 
+## Since the pin
+
+On cvc5 `main`, the safe-only block also clears `bitvectorToBool`,
+`boolToBitvector` and `solveBVAsInt` (#13249). All three are off by default,
+so they belong in a group between Tier 1 and Tier 3: nothing is lost unless
+cvc5 would have enabled one of them internally. Proofs for univariate
+coverings, the first proof work on a Tier 1 option, are in review as draft
+#13137. `upstream.md` covers these and the other changes since the pin.
+
 ## Other options worth promoting
 
 For options outside the cleared set that are useful in practice — an expert

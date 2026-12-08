@@ -28,7 +28,7 @@ These measurements use cvc5 `40a4bb7e4`, the parent's reference revision.
 The four theory candidates account for **80 of the 125 term kinds** safe mode
 blocks. They are blocked in stable mode too.
 
-| Candidate | Kinds blocked | Proof rules | Checker | Eunoia signature | Refused skolems |
+| Candidate | Kinds blocked | Proof rules | Checker | Eunoia rules | Refused skolems |
 | --- | --- | --- | --- | --- | --- |
 | Floating point | 48 | 0 | none | none | 1 |
 | Bags | 25 | 0 | none | none | 8 |
@@ -37,7 +37,9 @@ blocks. They are blocked in stable mode too.
 
 This distinguishes missing proof infrastructure from infrastructure that exists
 but remains restricted. It does not establish that an input reaches any of the
-listed paths. Details and limitations are in `docs/theories.md`.
+listed paths. Details and limitations are in `docs/theories.md`. "Eunoia
+rules" counts rule declarations only: all three theories without rules
+declare their terms in the expert signature (`proofs/eo/cpc/expert/theories/`).
 
 The option candidates start with the **five options disabled only in safe
 mode**: `nlCov`, `ufSymmetryBreaker`, `cegqiBv`, `varEntEqElimQuant` and the
@@ -46,6 +48,18 @@ and stable mode retains all five. `docs/options.md` explains this priority set,
 the extensions both restricted modes disable, and the settings excluded from
 the comparison. Whether any technique is essential on real inputs remains
 unmeasured.
+
+## Since the pin
+
+cvc5 `main` has moved 297 commits past the pin (read 2026-12-08), and every
+candidate now has upstream activity. **Bags has become proof-producing**, but
+only in the expert signature, which safe mode does not accept. Finite fields
+has started to wire its proof vocabulary. Proofs for univariate coverings
+(`nlCov`) are in review as a draft. Safe mode has also begun refusing more:
+`define-fun-rec`, three BV preprocessing options, and, in review,
+`tuple.project` and `set.complement`. `docs/upstream.md` lists each change with
+its pull request and says what it does and does not change in the
+comparison. The tables above stay at the pin.
 
 ## Goals and limits
 
@@ -72,13 +86,16 @@ Paths in this table are relative to `tools/ydoki/`.
 | --- | --- |
 | `docs/theories.md` | the four theory candidates and the evidence by proof layer |
 | `docs/options.md` | option candidates, tiers and limitations |
+| `docs/upstream.md` | what cvc5 `main` and open pull requests change for each candidate, read 2026-12-08 |
 | `docs/ledger.md` | candidate feedback and requests for missing measurements |
 
 ## Boundaries and home
 
 **Dependencies.** All measurements come from the parent's `fragment`, `modes`,
 `ledger` and `signature` modules, run against the parent's reference revision
-in `scripts/cvc5.lock`. The parent's `docs/README.md` and `TODO.md` remain the
+in `scripts/cvc5.lock`. The exception is `docs/upstream.md`, which runs the
+same modules on cvc5 `main` and records that revision in the lock file as
+unpinned. The parent's `docs/README.md` and `TODO.md` remain the
 authority for its findings and plans; this project's account of them assigns
 it no authority.
 
