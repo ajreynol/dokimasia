@@ -1,5 +1,134 @@
 # Removing regression tester disables
 
+## Review of cvc5 main on 2026-12-17
+
+At cvc5 `567bc5ec3e3896615ad9309011fcab11793f2f2c`, **seven directives
+are candidates for removal**. Two are inactive and five passed the checks
+they would restore locally. **Keep all 46 CPC reference opt-outs** until
+Ethos can check the affected inputs. Paths below start at `test/regress/cli/`.
+
+The source scan found 115 direct exclusions in 114 of 4,892 files. One file
+disables both proof and CPC. The runner removes Kairos when either is
+disabled. Only explicit opt-outs count in the reference row.
+
+| Tester or facet | Direct | Inherited only | Affected files |
+| --- | ---: | ---: | ---: |
+| proof | 47 | 0 | 47 |
+| cpc | 22 | 46 | 68 |
+| cpc-kairos | 0 | 68 | 68 |
+| cpc-reference | 46 | 0 | 46 |
+
+With the exclusions intact, the safe build passed **2,836** registered
+`regress0`–`regress2` cases, skipped **1,881** and failed **0**. The full
+CTest log records 1,325 Ethos invocations, 1,268 with a reference. The 57
+ordinary checks include 47 explicit opt-out variants and 10 automatic
+fallbacks. The source scan also covers higher levels and unregistered files.
+
+### Remove inactive CPC directives separately
+
+| Regression | Why removing just the CPC directive leaves coverage unchanged |
+| --- | --- |
+| `regress0/cores/unsat-assumptions-only-no-core.smt2:6` | The proof disable already removes CPC and Kairos. The expected output also includes a core error. Keep the proof disable to preserve that error. |
+| `regress0/proofs/annotate-theory-lemmas-pp-merge.smt2:5` | The scrubber expects `3`. The CPC testers require exactly `unsat`. |
+
+### Restore five checks in a second change
+
+| Regression | Directive to remove | Evidence with the directive removed |
+| --- | --- | --- |
+| `regress0/prop/cadical_bug2.smt2:4` and `cadical_bug5.smt2:4` in the same directory | proof | Internal proof checks passed in unrestricted, safe and safe with assertions. The mixed answers make the external testers inapplicable. |
+| `regress0/prop/cadical_bug4.smt2:4` | proof | The same three builds passed proof and CPC. Both safe builds passed Kairos. Unrestricted also passed Alethe. The incremental command line selects ordinary Ethos checking. |
+| `regress0/parser/sort-term-overload-simple-unsat.smt2:6` | cpc | Unrestricted proof passed and Ethos returned `correct` with `--term-sort-overload`. |
+| `regress1/quantifiers/cdt-0208-to.smt2:6` | cpc | Unrestricted proof passed and Ethos returned `correct` with `--full-saturate-quant`. |
+
+The last two require unrestricted mode, so Kairos cannot run there. Applying
+both changes to a disposable copy left exactly 44 proof, 18 CPC, 0 Kairos
+and 46 reference directives. All applicable checks above passed again.
+The full upstream build matrix remains to be checked.
+
+### Fix proof failures first
+
+- **Cyclic proof** in `regress0/proofs/proj-issue725-nnf-norm-rcons.smt2`.
+  Unrestricted cvc5 prints `unsat` and aborts in
+  `src/proof/proof_node_updater.cpp:193` before invoking Ethos. Reproduce
+  with `cvc5 --dump-proofs --proof-print-conclusion` and that file.
+- **Incomplete string proof** in `regress0/strings/alpha-card-1-unsat.smt2`.
+  Both safe builds abort on `THEORY_INFERENCE_STRINGS` with
+  `--strings-alpha-card=1 --check-proofs --proof-check=lazy`. The unrestricted
+  CPC runner accepts Ethos's `incomplete` verdict here and on
+  `regress0/fp/word-blast.smt2`. Keep both disables.
+- **CPC rule checks** failed on `instantiate` in `proj-issue509-fp-set-comprehension.smt2`,
+  `dt_inst` in `dd_SA10-027-dt-ipc.smt2`, `quant-unused-vars` in
+  `issue11066-fresh-binders-err.smt2` and `lambda-elim` in
+  `ho-choice-partial-mbqi-enum.smt2`. Ethos also reported missing
+  `rel.table_join`, `rel.project`, `real_algebraic_number` and `MATCH_BIND_CASE`
+  symbols. Disabling reference checks alone fixed none of the eight direct
+  CPC failures exercised in the safe build.
+
+### Fix reference checking in Ethos
+
+The 46 files have 47 command lines because `legacy-datatype-tester.smt2` has
+two. All 47 passed base, internal proof and ordinary CPC checks in safe mode.
+After removing just the facet directive, **all 47 failed**. The proof files
+sent to Ethos contained the reference in every retry.
+
+| Input feature from the source comments | Files | Observed failure | Example |
+| --- | ---: | --- | --- |
+| Unary `and` or `or` | 23 | Assumption absent from referenced assertions | `regress0/proofs/dd_pf_739.smt2` |
+| Mixed integers and reals | 17 | Type checking failed | `regress0/quantifiers/floor.smt2` |
+| Reused `:named` identifiers | 3 | Unknown symbol | `regress0/named-expr-use.smt2` |
+| Legacy datatype testers | 1 | Unknown `is-C` in both variants | `regress0/parser/legacy-datatype-tester.smt2` |
+| Relation sort | 1 | Unknown `Relation` | `regress0/rels/rel_conflict_0.cvc.smt2` |
+| Variable sharing a sort name | 1 | Unexpected type | `regress0/quantifiers/dd.sparknacl-stream-bv-var-elim.smt2` |
+
+Start with unary connectives and arithmetic coercions. They account for 40
+of the 46 files. Rerun `--tester cpc-reference --verbose` in the **audit**
+to list every input and its source explanation.
+
+### Other follow-up
+
+- Check the time budget before restoring `regress1/bv/divtest.smt2`,
+  `regress1/quantifiers/bug802.smt2` and `regress2/instance_1444.smtv1.smt2`.
+  Each passed safe proof, CPC and Kairos locally. The latter two took about
+  27 and 31 seconds respectively for the Kairos tester. The separate
+  `regress2/quantifiers/issue10805-syqi-no-arr-const.smt2` also passed locally
+  but is disabled by CMake for timeout, as is the higher-order case above
+  for an assertion failure.
+- Document the remaining unexplained directives. In `regress0/`,
+  `proj-issue712-difficulty-elim-subtypes.smt2` passed internal proof but
+  the difficulty output spoiled CPC extraction. Consider narrowing the
+  disable to external checks. `proofs/issue13068-proof-log-lemma-order.smt2`
+  combines incompatible `--proof-log` and `--dump-proofs` options.
+  `bv/abstract/unsat-nary-mul-odd.smt2` shares the other abstraction tests'
+  solver switch in `src/smt/set_defaults.cpp:1169`. A proof run can pass
+  without exercising the intended abstraction.
+- Add `REQUIRES: unrestricted-mode` to `regress3/arith_prp-13-24.smt2` and
+  `regress4/bv/abstract/abv-klee-select-index.smt2` if they should run under
+  the same selection rules. Their unmodified base tests fail in safe builds
+  on expert options. Safe CI excludes these levels. The CMake-disabled
+  `ho-choice-partial-mbqi-enum.smt2` likewise needs a mode guard before reuse.
+
+### Replay scope
+
+The audit itself only reads source. Separate Linux x86-64 runs used local
+safe and unrestricted builds of the revision above, plus a safe build with
+assertions for the leading candidates. They used that tree's CPC signature,
+Ethos `74756fb0c4a8be42e0867c4fb718c012172d5507`, Kairos
+`64dec90226f0aa409424933549a89fdb121754c6` with its Logos pin checked, and
+a local Carcara 1.1.0 for Alethe. CTest ran `base`, `proof` and `cpc` with
+`TEST_TIMEOUT=90`. The individual retries used `run_regression.py` with
+`--use-skip-return-code` on copies with one directive removed. All benchmark
+options, expectations, scrubbers and requirements were preserved.
+
+Of 22 unrestricted CPC retries, 17 failed, two passed and three skipped
+(two inactive and `bug812_approx.smt2` requiring GLPK). Of 47 unrestricted
+proof retries, 25 failed, 18 passed and four reached the local 30-second
+process limit. The timeouts were `abv-mul-select-operand.smt2`, `issue9874.smt2`,
+`issue7056.smt2` and `abv-klee-select-index.smt2`. Extra checker and assertion
+runs used 60 seconds. These local limits do not establish CI timeouts.
+
+<details>
+<summary>Historical review of the pinned checkout and October upstream response</summary>
+
 **Upstream update, reviewed 2026-10-06:** cvc5
 [#12973](https://github.com/cvc5/cvc5/pull/12973) removed the four inactive
 proof directives below and documented many retained exclusions. It also removed
@@ -110,3 +239,5 @@ no longer disables CPC after #12973.
   the relevant CI budget and do not accept a timeout converted to a skip.
 - [ ] Regenerate the audit and verify that only the intended `yes` entries were
   removed. Keep metadata-only cleanup separate from demonstrated coverage gains.
+
+</details>

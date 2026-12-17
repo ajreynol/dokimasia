@@ -75,13 +75,15 @@ To see which regressions disable proof checking, run:
 
 ```bash
 ./scripts/eo_cvc5_regressions_audit
+./scripts/eo_cvc5_regressions_audit --cvc5 /path/to/cvc5 --tester cpc-reference
 ```
 
-The [regression audit](regression_audit/README.md) lists `proof`, `cpc`, and
-planned `cpc-logos` directives, inherited disables and
-available reason comments. It uses the configured cvc5 checkout; `--cvc5`
-selects another one. The default is a compact table with totals; `--verbose`
-shows source evidence, and `--summary` prints just the totals and tester status.
+The [regression audit](regression_audit/README.md) lists `proof`, `cpc` and
+`cpc-kairos` exclusions (`cpc-logos` on older checkouts), inherited disables
+and available reason comments. It tracks `cpc-reference` separately because
+these tests still check the proof with Ethos. The pinned cvc5 predates this
+facet. Use `--cvc5` to select a newer checkout, `--verbose` for source evidence
+or `--summary` for totals and availability.
 
 To count the internal proof checker's trusted computing base (TCB), run:
 

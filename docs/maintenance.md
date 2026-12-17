@@ -134,7 +134,7 @@ database integration.
 | command | purpose |
 | --- | --- |
 | `scripts/dokimasia_analyzer` | collect observations and evidence; optionally append via Koine |
-| `scripts/eo_cvc5_regressions_audit` | report proof, CPC and planned CPC-Logos regression exclusions with reasons |
+| `scripts/eo_cvc5_regressions_audit` | report proof, CPC and Kairos or Logos exclusions and CPC reference opt-outs with reasons |
 | `scripts/append_findings` | validate a dump and evidence, append, or regenerate/check the page and tally |
 | `scripts/compare_findings` | compare producers on an identical source snapshot |
 | `scripts/finding_id.py` | format a stable record or compute its identity without analysis |

@@ -36,6 +36,24 @@ def run_regression(testers, disable_tester):
             testers.remove("cpc")
 '''
 
+CURRENT_RUNNER = '''
+g_testers = {"base": Base(), "proof": Proof(), "cpc": Cpc(), "lfsc": Lfsc(), "cpc-kairos": Kairos()}
+g_default_testers = ["base", "proof"]
+CPC_REFERENCE = "cpc-reference"
+def run_regression(testers, disable_tester):
+    if disable_tester == CPC_REFERENCE:
+        cpc_reference = False
+        return
+    if disable_tester in testers:
+        testers.remove(disable_tester)
+    if disable_tester == "proof":
+        if "cpc" in testers:
+            testers.remove("cpc")
+    if disable_tester in ("proof", "cpc"):
+        if "cpc-kairos" in testers:
+            testers.remove("cpc-kairos")
+'''
+
 
 class AuditTests(unittest.TestCase):
     def setUp(self):
@@ -136,6 +154,79 @@ class AuditTests(unittest.TestCase):
         (self.root / CLI / "regress1/logos.smt2").write_text("; EXPECT: unsat\n")
         self.assertEqual(scan(self.root)["testers"]["cpc"]["inherited_only"], 0)
 
+    def test_reference_is_an_independent_cpc_facet(self):
+        self.write(HARNESS, CURRENT_RUNNER)
+        self.write(CLI / "regress0/reference.smt2", '''; Ethos does not support mixed arithmetic in reference files.
+; DISABLE-TESTER: cpc-reference
+; DISABLE-TESTER: cpc-reference
+; EXPECT: unsat
+''')
+        report = scan(self.root)
+        reference = report["testers"]["cpc-reference"]
+        self.assertEqual(reference, {"status": "facet of cpc", "default": None,
+                                     "direct": 1, "inherited_only": 0, "total_disabled": 1})
+        self.assertEqual(report["testers"]["cpc"]["total_disabled"], 3)
+        kairos = report["testers"]["cpc-kairos"]
+        self.assertEqual((kairos["direct"], kairos["inherited_only"]), (0, 3))
+        rows = self.rows(report)
+        for name in ("proof.smt2", "cpc.smt2"):
+            directive = rows[name]["directives"][0]
+            self.assertNotIn("cpc-reference", directive["affects"])
+            self.assertEqual(directive["inherited_at"]["cpc-kairos"], f"{HARNESS}:16")
+        direct = rows["reference.smt2"]["directives"][0]
+        self.assertEqual(direct["affects"], ["cpc-reference"])
+        self.assertEqual(direct["inherited_at"], {})
+        self.assertEqual(direct["reason_comments"][0]["location"], f"{CLI}/regress0/reference.smt2:1")
+        result = self.run_cli("--cvc5", str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("cpc-logos", result.stdout)
+        self.assertRegex(result.stdout, r"reference\.smt2 +no +no +no +yes +Ethos")
+        self.assertRegex(result.stdout, r"cpc\.smt2 +no +yes +-- +no +")
+        result = self.run_cli("--cvc5", str(self.root), "--tester", "cpc-reference", "--json")
+        report = json.loads(result.stdout)
+        self.assertEqual(list(report["testers"]), ["cpc-reference"])
+        self.assertEqual(list(self.rows(report)), ["reference.smt2"])
+        self.assertEqual(report["totals"], {"yes_entries": 1, "regressions_with_directives": 1,
+                                            "reasons": {"timeout": 0, "other": 1, "unknown": 0}})
+        result = self.run_cli("--cvc5", str(self.root), "--tester", "cpc-reference",
+                              "--tester", "cpc", "--verbose")
+        self.assertIn("facet of cpc", result.stdout)
+        self.assertIn("cpc-reference: disabled", result.stdout)
+        self.assertIn("sum 3 (3 regressions)", result.stdout)
+        self.assertNotIn("cpc-reference via", result.stdout)
+
+    def test_reference_and_kairos_can_be_disabled_without_disabling_cpc(self):
+        self.write(HARNESS, CURRENT_RUNNER)
+        self.write(CLI / "regress0/plain.smt2", '''; DISABLE-TESTER: cpc-kairos
+; DISABLE-TESTER: cpc-reference
+; EXPECT: unsat
+''')
+        result = self.run_cli("--cvc5", str(self.root), "--tester", "cpc-kairos",
+                              "--tester", "cpc-reference", "--summary")
+        self.assertIn("cpc-kairos 1 / cpc-reference 1 (facet of cpc); sum 2 (1 regressions)",
+                      result.stdout)
+        result = self.run_cli("--cvc5", str(self.root), "--tester", "cpc", "--json")
+        report = json.loads(result.stdout)
+        self.assertNotIn("plain.smt2", self.rows(report))
+        self.assertEqual(report["totals"]["yes_entries"], 2)
+
+    def test_reference_requires_harness_support(self):
+        result = self.run_cli("--cvc5", str(self.root), "--tester", "cpc-reference", "--json")
+        report = json.loads(result.stdout)
+        self.assertEqual(report["testers"]["cpc-reference"]["status"], "unavailable")
+        self.assertIsNone(report["testers"]["cpc-reference"]["total_disabled"])
+        self.assertFalse(report["regressions"])
+        self.write(CLI / "regress0/plain.smt2", "; DISABLE-TESTER: cpc-reference\n")
+        for runner in (RUNNER, RUNNER + 'CPC_REFERENCE = "cpc-reference"\n',
+                       CURRENT_RUNNER.replace("cpc_reference = False", "cpc_reference = True")):
+            self.write(HARNESS, runner)
+            with self.assertRaisesRegex(ValueError, "unknown DISABLE-TESTER 'cpc-reference'"):
+                scan(self.root)
+        self.write(HARNESS, CURRENT_RUNNER.replace("== CPC_REFERENCE", '== "cpc-reference"'))
+        self.assertEqual(scan(self.root)["testers"]["cpc-reference"]["direct"], 1)
+        with self.assertRaisesRegex(ValueError, "dynamic disable cascade"):
+            read_harness(CURRENT_RUNNER.replace('("proof", "cpc")', '("proof", other)'))
+
     def test_metadata_matches_runner_and_scans_whole_file(self):
         self.write(CLI / "regress2/metadata.sy", ''' ; DISABLE-TESTER: proof
 ;; DISABLE-TESTER: proof
@@ -170,14 +261,15 @@ class AuditTests(unittest.TestCase):
         result = self.run_cli(env={"DOKIMASIA_CVC5": str(self.root)})
         self.assertEqual(result.returncode, 0, result.stderr)
         header = next(line for line in result.stdout.splitlines() if line.startswith("Regression"))
-        self.assertEqual(header.split(), ["Regression", "proof", "cpc", "cpc-logos", "Note"])
+        self.assertEqual(header.split(), ["Regression", "proof", "cpc", "cpc-logos", "cpc-reference", "Note"])
         table = {line.split()[0]: line for line in result.stdout.splitlines() if line.startswith("regress0/")}
         self.assertRegex(table["regress0/proof.smt2"], r"proof\.smt2 +yes +-- +-- +")
         self.assertRegex(table["regress0/cpc.smt2"], r"cpc\.smt2 +no +yes +-- +")
         self.assertNotIn("regress0/suite.smt2", table)
-        self.assertRegex(table["regress0/both.smt2"], r"both\.smt2 +yes +yes +-- +unknown")
+        self.assertRegex(table["regress0/both.smt2"], r"both\.smt2 +yes +yes +-- +-- +unknown")
         self.assertNotIn("suite: timeout", result.stdout)
-        self.assertIn("Yes totals: proof 2 / cpc 2 / cpc-logos 0 (planned); sum 4 (3 regressions)", result.stdout)
+        self.assertIn("Yes totals: proof 2 / cpc 2 / cpc-logos 0 (planned) / "
+                      "cpc-reference 0 (unavailable); sum 4 (3 regressions)", result.stdout)
         self.assertIn("Reasons (yes only): timeout 0 / other 2 / unknown 2", result.stdout)
         self.assertEqual(sum(line.startswith("regress0/") for line in result.stdout.splitlines()), 3)
         self.assertNotIn("COMMAND-LINE:", result.stdout)
@@ -238,7 +330,7 @@ class AuditTests(unittest.TestCase):
         report = scan(REAL_CHECKOUT)
         # Independent direct census: duplicates count once per file. Counts
         # move with the checkout, so this does not pin a development branch.
-        direct = {t: set() for t in ("proof", "cpc", "cpc-logos")}
+        direct = {t: set() for t in ("proof", "cpc", "cpc-logos", "cpc-kairos", "cpc-reference")}
         files = list((REAL_CHECKOUT / CLI).rglob("*.smt2")) + list((REAL_CHECKOUT / CLI).rglob("*.sy"))
         for path in files:
             for line in path.read_text().splitlines():

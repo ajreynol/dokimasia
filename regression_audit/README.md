@@ -1,7 +1,8 @@
 # Regression exclusion audit
 
 `eo_cvc5_regressions_audit` reports which CLI regression files disable `proof`,
-`cpc`, and `cpc-logos`, with source locations and reason comments. It needs
+`cpc`, `cpc-kairos` or the `cpc-reference` facet, with source locations and
+reason comments. It also supports older runners with `cpc-logos`. It needs
 Python 3.10+ and a cvc5 source checkout, with no build or Python dependencies.
 
 ```bash
@@ -9,13 +10,14 @@ Python 3.10+ and a cvc5 source checkout, with no build or Python dependencies.
 ./scripts/eo_cvc5_regressions_audit --verbose
 ./scripts/eo_cvc5_regressions_audit --summary
 ./scripts/eo_cvc5_regressions_audit --tester cpc
+./scripts/eo_cvc5_regressions_audit --cvc5 /path/to/cvc5 --tester cpc-reference
 ./scripts/eo_cvc5_regressions_audit --cvc5 /path/to/cvc5 --json
 ```
 
-The default command prints one table row per excluded regression, with separate
-`proof`, `cpc`, and `cpc-logos` columns and a short note. `yes` means the file
+The default command prints one table row per excluded regression, with a
+column per tester or facet and a short note. `yes` means the file
 literally contains `; DISABLE-TESTER: <column name>`. Cells show `no` for no
-directive, and `--` for an inherited disable or an unregistered tester. A direct
+directive, and `--` for an inherited disable or an unavailable column. A direct
 directive takes precedence. Only regressions with relevant tester directives
 are listed; suite-wide CMake exclusions are outside this tool's scope.
 Paths are relative to `test/regress/cli`.
@@ -32,6 +34,27 @@ Checkout selection uses `scripts/targets.py`: `--cvc5`, `$DOKIMASIA_CVC5`,
 `scripts/deps.local.json`, then `deps/cvc5`. The report names the actual checkout,
 revision and working-tree dirty status in verbose mode. It never fetches or changes a checkout;
 the repository's cvc5 pin does not override that selection.
+
+## CPC reference checking
+
+In safe builds, the `cpc` tester can ask Ethos to check the proof's assumptions
+against the original input. A `; DISABLE-TESTER: cpc-reference` directive
+turns off just that comparison. Ordinary Ethos checking and Kairos are
+unaffected. The audit accepts `--tester cpc-reference` as a filter. To exercise
+reference checking in cvc5 itself, run `--tester cpc` with a safe build on
+an eligible input. The runner accepts `cpc-reference` only for exclusion.
+
+The reference column counts explicit opt-outs. Disabling `proof` or `cpc`
+prevents the CPC run altogether and adds no reference directive. A `no`
+in the reference column says nothing about runtime coverage. For example,
+incremental inputs, scopes and `reset` can cause an automatic fallback to
+ordinary checking.
+
+The audit recognizes the runner's `disable_tester == CPC_REFERENCE` branch
+that sets `cpc_reference = False`. In JSON, the `testers` map includes the
+facet with status `facet of cpc` and `default: null`. On older checkouts
+including the pin it has status `unavailable` and `total_disabled: null`.
+A directive naming it on an unsupported checkout is an error.
 
 ## What the counts mean
 
@@ -50,9 +73,9 @@ Verbose mode breaks the tester counts down further:
 - **Direct**: files with `DISABLE-TESTER: <tester>`.
 - **Inherited**: files disabled through another tester, excluding files that
   already disable this tester directly. The audit reads the cascade from the
-  selected `run_regression.py`; for example, `proof` currently also disables
-  `cpc`. It does not assume that `cpc` disables `cpc-logos` or that the cascade
-  is transitive.
+  selected `run_regression.py`. It recognizes both equality and membership
+  guards such as `disable_tester in ("proof", "cpc")`. It follows only
+  explicit removals. A cascade through an intermediate tester is never assumed.
 - **Affected**: the union of direct and inherited disables, counted once per
   file. This is distinct from the `yes` totals.
 
@@ -61,10 +84,10 @@ unregistered files. Counts describe files, not command-line variants. As in the
 runner, directives must start with a semicolon in column zero; indented and
 double-commented directives are ignored. Unknown tester names are errors.
 
-Tester registration and default selection are read from the harness. When
-`cpc-logos` is absent, it is shown as **planned (not registered)**, with no total
-disabled count. If a selected checkout registers it, its direct and inherited
-exclusions are audited using that checkout's rules.
+Tester registration and default selection are read from the harness. The
+default report shows the registered Kairos or Logos checker. On checkouts
+predating both, it keeps the historical **planned (not registered)** Logos
+column. Either name can be requested explicitly.
 
 ## Reasons and limits
 

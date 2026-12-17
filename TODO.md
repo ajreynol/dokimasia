@@ -23,8 +23,8 @@ to the curated verdict remains a review decision.
 
 ## Implementation inventory
 
-The [regression audit cleanup list](regression_audit/todo.md) identifies inactive
-tester directives and candidates that need a proof/checker rerun before removal.
+The [regression audit cleanup list](regression_audit/todo.md) records which
+disables passed local replay and which proof and CPC reference failures remain.
 
 The advertised analyzer runs eleven observation-producing analyses (`README.md`).
 Fifteen modules exist internally; standalone `gates`, `fragment`, `tcb`, and

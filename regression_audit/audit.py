@@ -10,7 +10,8 @@ import ast
 from pathlib import Path
 import re
 
-TESTERS = ("proof", "cpc", "cpc-logos")
+REFERENCE = "cpc-reference"
+TESTERS = ("proof", "cpc", "cpc-logos", "cpc-kairos", REFERENCE)
 CLI = Path("test/regress/cli")
 HARNESS = CLI / "run_regression.py"
 METADATA = re.compile(
@@ -19,9 +20,10 @@ METADATA = re.compile(
 )
 # Timeout and slowness comments often omit the tester name. Otherwise require
 # both proof-checking vocabulary and a restriction; keep unrelated prose as context.
-PROOF_WORD = re.compile(r"\b(proofs?|cpc(?:-logos)?|ethos|logos|checkers?)\b", re.I)
+PROOF_WORD = re.compile(r"\b(proofs?|cpc|ethos|logos|kairos|checkers?)\b", re.I)
 REASON_WORD = re.compile(
-    r"disabl|due to|because|since|cannot|can't|fail|unsupported|not supported|"
+    r"disabl|due to|because|since|cannot|can't|fail|unsupported|does not support|"
+    r"not (?:yet |fully )?supported|"
     r"timeout|time out|interfer|slow|overload", re.I
 )
 TIMEOUT_WORD = re.compile(r"\b(?:timeouts?|tim(?:e[ds]?|ing)[ -]+outs?)\b(?![-_])", re.I)
@@ -32,12 +34,34 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def read_harness(text: str) -> tuple[set[str], set[str], dict[str, dict[str, int]]]:
-    """Read literal tester registrations and disable cascades in cvc5's runner.
+def _disable_sources(test: ast.expr, assignments: dict) -> tuple[str, ...]:
+    """Recognize equality and literal membership guards on disable_tester."""
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return ()
+    op = test.ops[0]
+    left, right = test.left, test.comparators[0]
+    if isinstance(op, ast.Eq) and isinstance(right, ast.Name) and right.id == "disable_tester":
+        left, right = right, left
+    if not isinstance(left, ast.Name) or left.id != "disable_tester":
+        return ()
+    if isinstance(op, ast.Eq):
+        if isinstance(right, ast.Name):
+            right = assignments.get(right.id)
+        if isinstance(right, ast.Constant) and isinstance(right.value, str):
+            return (right.value,)
+    elif isinstance(op, ast.In) and isinstance(right, (ast.Tuple, ast.List, ast.Set)):
+        if not all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in right.elts):
+            raise ValueError(f"{HARNESS}:{test.lineno}: dynamic disable cascade")
+        return tuple(e.value for e in right.elts)
+    # The generic 'if disable_tester in testers' is the direct removal.
+    return ()
 
-    The supported cascade shape is `if disable_tester == "proof": ...
-    testers.remove("cpc")`. Refuse dynamic removal targets instead of silently
-    dropping them when a future runner changes this contract.
+
+def read_harness(text: str) -> tuple[set[str], set[str], dict[str, dict[str, int]]]:
+    """Return accepted disable names, default testers and literal removals.
+
+    cpc-reference is handled before the runner checks g_testers. It switches
+    off one part of cpc and removes no testers.
     """
     tree = ast.parse(text, filename=str(HARNESS))
     assignments = {
@@ -62,21 +86,21 @@ def read_harness(text: str) -> tuple[set[str], set[str], dict[str, dict[str, int
     ):
         raise ValueError(f"{HARNESS}: invalid default testers")
 
+    supported = registered.copy()
     cascades: dict[str, dict[str, int]] = {}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+        if not isinstance(node, ast.If):
             continue
-        test = node.test
-        if len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq):
+        sources = _disable_sources(node.test, assignments)
+        if not sources:
             continue
-        left, right = test.left, test.comparators[0]
-        if isinstance(right, ast.Name) and right.id == "disable_tester":
-            left, right = right, left
-        if not (isinstance(left, ast.Name) and left.id == "disable_tester"
-                and isinstance(right, ast.Constant) and isinstance(right.value, str)):
-            continue
-        removed = cascades.setdefault(right.value, {})
         for statement in node.body:
+            if (REFERENCE in sources and "cpc" in registered
+                    and isinstance(statement, ast.Assign)
+                    and isinstance(statement.value, ast.Constant) and statement.value.value is False
+                    and any(isinstance(t, ast.Name) and t.id == "cpc_reference"
+                            for t in statement.targets)):
+                supported.add(REFERENCE)
             for call in ast.walk(statement):
                 if not (isinstance(call, ast.Call)
                         and isinstance(call.func, ast.Attribute)
@@ -87,8 +111,9 @@ def read_harness(text: str) -> tuple[set[str], set[str], dict[str, dict[str, int
                 if (len(call.args) != 1 or not isinstance(call.args[0], ast.Constant)
                         or not isinstance(call.args[0].value, str)):
                     raise ValueError(f"{HARNESS}:{call.lineno}: dynamic disable cascade")
-                removed[call.args[0].value] = call.lineno
-    return registered, set(defaults), cascades
+                for source in sources:
+                    cascades.setdefault(source, {})[call.args[0].value] = call.lineno
+    return supported, set(defaults), cascades
 
 
 def _metadata(line: str):
@@ -121,7 +146,7 @@ def _context(lines: list[str], index: int, path: str) -> list[dict]:
     return groups
 
 
-def read_directives(text: str, path: str, registered: set[str], cascades: dict):
+def read_directives(text: str, path: str, supported: set[str], cascades: dict):
     lines = text.splitlines()
     directives, commands = [], []
     for index, line in enumerate(lines):
@@ -133,10 +158,10 @@ def read_directives(text: str, path: str, registered: set[str], cascades: dict):
             commands.append(value)
         if kind != "DISABLE-TESTER":
             continue
-        if value not in registered:
+        if value not in supported:
             raise ValueError(f"{path}:{index + 1}: unknown DISABLE-TESTER {value!r}")
         affected = set(cascades.get(value, {})) | {value}
-        affected &= registered & set(TESTERS)
+        affected &= supported & set(TESTERS)
         if not affected:
             continue
         context = _context(lines, index, path)
@@ -159,7 +184,7 @@ def read_directives(text: str, path: str, registered: set[str], cascades: dict):
 
 def scan(root: Path) -> dict:
     root = Path(root).resolve()
-    registered, defaults, cascades = read_harness(_read(root / HARNESS))
+    supported, defaults, cascades = read_harness(_read(root / HARNESS))
     files = sorted(p for p in (root / CLI).rglob("*")
                    if p.is_file() and p.suffix in (".smt2", ".sy"))
     if not files:
@@ -167,21 +192,25 @@ def scan(root: Path) -> dict:
     rows = []
     for path in files:
         relative = path.relative_to(root).as_posix()
-        directives, commands = read_directives(_read(path), relative, registered, cascades)
+        directives, commands = read_directives(_read(path), relative, supported, cascades)
         if directives:
             rows.append({"path": relative, "directives": directives,
                          "command_lines": commands})
     testers = {}
     for tester in TESTERS:
-        present = tester in registered
+        present = tester in supported
+        status = "registered" if present else "not registered"
+        if tester == REFERENCE:
+            status = "facet of cpc" if present else "unavailable"
+        elif tester == "cpc-logos" and not present and "cpc-kairos" not in supported:
+            status = "planned (not registered)"
         direct = {r["path"] for r in rows
                   if any(d["tester"] == tester for d in r["directives"])}
         inherited = {r["path"] for r in rows
                      if any(tester in d["inherited_at"] for d in r["directives"])}
         testers[tester] = {
-            "status": "registered" if present else (
-                "planned (not registered)" if tester == "cpc-logos" else "not registered"),
-            "default": tester in defaults,
+            "status": status,
+            "default": None if tester == REFERENCE else tester in defaults,
             "direct": len(direct),
             "inherited_only": len(inherited - direct),
             "total_disabled": len(direct | inherited) if present else None,

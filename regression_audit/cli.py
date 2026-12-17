@@ -15,13 +15,13 @@ SCOPE = ("DISABLE-TESTER directives only. Suite-wide exclusions are out of scope
 
 def compact_rows(report: dict, selected: list[str]) -> list[dict]:
     """One row per excluded file, using only evidence for the selected testers."""
-    registered = {t for t in selected if report["testers"][t]["status"] == "registered"}
+    available = {t for t in selected if report["testers"][t]["total_disabled"] is not None}
     rows = []
     for row in report["regressions"]:
-        directives = [d for d in row["directives"] if set(d["affects"]) & registered]
+        directives = [d for d in row["directives"] if set(d["affects"]) & available]
         affected = set()
         for directive in directives:
-            affected.update(set(directive["affects"]) & registered)
+            affected.update(set(directive["affects"]) & available)
         if not affected:
             continue
         # "yes" is a property of the file's literal metadata, never a derived
@@ -31,7 +31,7 @@ def compact_rows(report: dict, selected: list[str]) -> list[dict]:
         for tester in selected:
             if tester in direct:
                 cells[tester] = "yes"
-            elif tester not in registered or tester in affected:
+            elif tester not in available or tester in affected:
                 cells[tester] = "--"
             else:
                 cells[tester] = "no"
@@ -65,9 +65,9 @@ def total_lines(report: dict, selected: list[str], counts: dict) -> list[str]:
     by_tester = []
     for tester in selected:
         data = report["testers"][tester]
-        status = "" if data["status"] == "registered" else (
-            " (planned)" if data["status"].startswith("planned") else " (not registered)")
-        by_tester.append(f"{tester} {data['direct']}{status}")
+        status = "planned" if data["status"].startswith("planned") else data["status"]
+        suffix = "" if status == "registered" else f" ({status})"
+        by_tester.append(f"{tester} {data['direct']}{suffix}")
     return ["Yes totals: " + " / ".join(by_tester)
             + f"; sum {counts['yes_entries']} ({counts['regressions_with_directives']} regressions)",
             "Reasons (yes only): " + " / ".join(f"{reason} {count}" for reason, count in counts["reasons"].items())]
@@ -103,7 +103,7 @@ def render_verbose(report: dict, selected: list[str]) -> str:
              f"Revision: {report['revision'] or '(not a git checkout)'}; "
              f"dirty: {report['dirty']}",
              f"Scanned {report['files_scanned']} regression files under {CLI}", "",
-             f"{'tester':<12} {'direct':>7} {'inherited*':>11} {'affected*':>9}  status"]
+             f"{'tester / facet':<14} {'direct':>7} {'inherited*':>11} {'affected*':>9}  status"]
     for tester in selected:
         data = report["testers"][tester]
         values = [str(data[k]) if data[k] is not None else "-"
@@ -111,7 +111,7 @@ def render_verbose(report: dict, selected: list[str]) -> str:
         status = data["status"]
         if status == "registered":
             status += "; " + ("default tester" if data["default"] else "opt-in tester")
-        lines.append(f"{tester:<12} {values[0]:>7} {values[1]:>11} {values[2]:>9}  {status}")
+        lines.append(f"{tester:<14} {values[0]:>7} {values[1]:>11} {values[2]:>9}  {status}")
     lines += ["* inherited excludes direct disables; affected counts direct and inherited disables once per file.",
               "", SCOPE,
               "Reason comments are source explanations selected heuristically; other nearby prose is context.",
@@ -141,8 +141,8 @@ def render_verbose(report: dict, selected: list[str]) -> str:
             lines.append(f"  COMMAND-LINE: {command}")
     if not count:
         message = "No source exclusions found for the selected testers."
-        if not any(report["testers"][t]["status"] == "registered" for t in selected):
-            message = "Selected testers are not registered; no coverage is available to audit."
+        if all(report["testers"][t]["total_disabled"] is None for t in selected):
+            message = "Selected testers or facets are unavailable in this checkout."
         lines += ["", message]
     return "\n".join(lines)
 
@@ -150,9 +150,9 @@ def render_verbose(report: dict, selected: list[str]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="eo_cvc5_regressions_audit",
-        description="Show which cvc5 regressions disable proof, cpc, or cpc-logos, and why.")
+        description="Show cvc5 proof tester exclusions and CPC reference opt-outs with reasons.")
     parser.add_argument("--cvc5", help="source checkout; defaults to the shared Dokimasia checkout resolver")
-    parser.add_argument("--tester", choices=TESTERS, action="append", help="limit the report; repeat to select several")
+    parser.add_argument("--tester", choices=TESTERS, action="append", help="select a tester or facet (repeatable)")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--summary", action="store_true", help="print counts and tester availability only")
     output.add_argument("--verbose", "-v", action="store_true", help="include full reasons, source locations, inheritance, and command lines")
@@ -163,15 +163,19 @@ def main(argv: list[str] | None = None) -> int:
         report = scan(root)
         report.update({"resolved_via": via, "revision": git(root, "rev-parse", "HEAD") or None,
                        "dirty": bool(git(root, "status", "--porcelain")), "scope": SCOPE})
-        selected = [t for t in TESTERS if not args.tester or t in args.tester]
+        # Kairos replaced Logos. Keep the historical column on older trees
+        # and accept explicit queries for either checker on any revision.
+        if args.tester:
+            selected = [t for t in TESTERS if t in args.tester]
+        else:
+            selected = [t for t in TESTERS if t not in ("cpc-logos", "cpc-kairos")
+                        or report["testers"][t]["status"] != "not registered"]
         report["totals"] = totals(compact_rows(report, selected))
         if args.json:
             report["testers"] = {t: report["testers"][t] for t in selected}
             for row in report["regressions"]:
                 row["directives"] = [d for d in row["directives"] if set(d["affects"]) & set(selected)]
             report["regressions"] = [r for r in report["regressions"] if r["directives"]]
-            if not any(t["status"] == "registered" for t in report["testers"].values()):
-                report["regressions"] = []
             print(json.dumps(report, indent=2))
         else:
             print(render(report, selected, args.summary, args.verbose))
